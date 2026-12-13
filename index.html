@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Jadwal Anti Bentrok • Sekolah</title>
+  <meta name="theme-color" content="#0F5E4E" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background-color: #F4F1EA;
+      color: #1E293B;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .safe-swap {
+      background-color: #DCFCE7 !important;
+      border: 2px solid #16A34A !important;
+      box-shadow: 0 0 14px rgba(22, 163, 74, 0.35);
+    }
+    .conflict-swap {
+      background-color: #FEE2E2 !important;
+      border: 1.5px dashed #EF4444 !important;
+      opacity: 0.6;
+    }
+    .selected-cell {
+      outline: 3px solid #0F5E4E;
+      transform: scale(1.04);
+      z-index: 10;
+      box-shadow: 0 6px 16px rgba(15, 94, 78, 0.25);
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="min-h-screen pb-24">
+
+  <!-- Header -->
+  <header class="bg-[#0F5E4E] text-white px-4 pt-4 pb-5 rounded-b-3xl shadow-md sticky top-0 z-30">
+    <div class="max-w-3xl mx-auto flex items-center justify-between gap-2">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-2xl bg-white/15 flex items-center justify-center text-xl shrink-0">📅</div>
+        <div class="min-w-0">
+          <h1 id="schoolTitle" class="font-extrabold text-base leading-tight truncate">Jadwal Anti Bentrok</h1>
+          <p id="subTitle" class="text-[11px] text-emerald-100 truncate">Siap digunakan • 0 Bentrok</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button onclick="toggleModeEdit()" id="btnMode" class="text-xs bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded-full font-semibold transition">
+          👁️ Lihat
+        </button>
+        <button onclick="openSheetModal()" title="Hubungkan Google Sheets" class="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-sm transition">
+          ⚙️
+        </button>
+      </div>
+    </div>
+
+    <!-- Switcher Kelas vs Guru -->
+    <div class="max-w-3xl mx-auto mt-3.5 flex gap-1.5 bg-black/20 p-1 rounded-xl text-xs font-semibold">
+      <button onclick="setView('kelas')" id="tabKelas" class="flex-1 py-1.5 rounded-lg bg-white text-[#0F5E4E] shadow transition">🏫 Jadwal Kelas (Siswa)</button>
+      <button onclick="setView('guru')" id="tabGuru" class="flex-1 py-1.5 rounded-lg text-white/90 transition">👩‍🏫 Jadwal Guru</button>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="max-w-3xl mx-auto px-3 mt-4">
+
+    <!-- Filter Pills (Kelas / Guru) -->
+    <div id="selectorBar" class="flex gap-2 overflow-x-auto no-scrollbar pb-2"></div>
+
+    <!-- Banner Mode Tukar -->
+    <div id="editBanner" class="hidden mt-2 mb-3 bg-emerald-900 text-white text-xs px-3.5 py-2.5 rounded-2xl flex items-center justify-between gap-2 shadow-sm">
+      <span>💡 Ketuk 1 mapel, lalu ketuk sel <b>hijau ✓</b> untuk menukar aman.</span>
+      <div class="flex gap-1.5 shrink-0">
+        <button onclick="exportExcel()" class="bg-emerald-400 text-emerald-950 font-bold px-3 py-1.5 rounded-xl text-[11px]">Unduh .xlsx</button>
+      </div>
+    </div>
+
+    <!-- Grid Jadwal -->
+    <div class="bg-white rounded-3xl shadow-sm border border-stone-200/80 p-2.5 mt-1 overflow-x-auto">
+      <table class="w-full min-w-[330px] border-separate border-spacing-1.5 text-center">
+        <thead>
+          <tr class="text-[11px] font-bold text-slate-500">
+            <th class="w-7">JP</th>
+            <th>Sen</th>
+            <th>Sel</th>
+            <th>Rab</th>
+            <th>Kam</th>
+            <th>Jum</th>
+          </tr>
+        </thead>
+        <tbody id="gridBody"></tbody>
+      </table>
+    </div>
+
+    <!-- Legenda Guru & Mapel -->
+    <div class="bg-white rounded-3xl shadow-sm border border-stone-200/80 p-4 mt-3.5">
+      <div class="flex items-center justify-between mb-2.5">
+        <h2 class="text-xs font-bold text-slate-500 uppercase tracking-wider">Keterangan Kode & Pengampu</h2>
+        <span id="totalJpBadge" class="text-[11px] font-bold bg-emerald-50 text-[#0F5E4E] px-2.5 py-0.5 rounded-full">0 JP</span>
+      </div>
+      <div id="legendBox" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs"></div>
+    </div>
+
+    <!-- Tombol Aksi Cepat -->
+    <div class="flex flex-wrap gap-2 justify-center mt-4">
+      <button onclick="syncFromGoogleSheet(true)" id="btnSyncNow" class="hidden text-xs bg-white border border-stone-200 text-slate-700 font-semibold px-3.5 py-2 rounded-full shadow-sm">
+        🔄 Segarkan dari Google Sheets
+      </button>
+      <button onclick="exportExcel()" class="text-xs bg-white border border-stone-200 text-slate-700 font-semibold px-3.5 py-2 rounded-full shadow-sm">
+        📥 Unduh Excel E-Absensi (.xlsx)
+      </button>
+    </div>
+  </main>
+
+  <!-- Modal Pengaturan & Sinkronisasi Google Sheets -->
+  <div id="sheetModal" class="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="font-extrabold text-base text-slate-800">⚙️ Hubungkan Google Sheets</h3>
+        <button onclick="closeSheetModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 font-bold">✕</button>
+      </div>
+
+      <div>
+        <label class="block text-xs font-bold text-slate-600 mb-1">Nama Sekolah / Tahun Ajaran</label>
+        <input id="inputSchoolName" type="text" placeholder="Contoh: SMP Negeri 3 Sukamaju • 2026/2027"
+          class="w-full text-xs border border-slate-200 rounded-xl px-3 py-2.5 focus:outline-none focus:border-[#0F5E4E]" />
+      </div>
+
+      <div>
+        <label class="block text-xs font-bold text-slate-600 mb-1">Link CSV Google Sheets (Publish to web)</label>
+        <input id="inputCsvUrl" type="url" placeholder="https://docs.google.com/spreadsheets/d/e/.../pub?output=csv"
+          class="w-full text-xs border border-slate-200 rounded-xl px-3 py-2.5 focus:outline-none focus:border-[#0F5E4E]" />
+        <p class="text-[11px] text-slate-500 mt-1.5 leading-relaxed">
+          Di Google Sheets klik <b>File &rarr; Share &rarr; Publish to web</b>, pilih tab <b>Jadwal</b> dan format <b>CSV</b>, lalu tempel link-nya di sini.
+        </p>
+      </div>
+
+      <div class="pt-1 flex gap-2">
+        <button onclick="saveSettingsAndSync()" class="flex-1 bg-[#0F5E4E] text-white text-xs font-bold py-2.5 rounded-xl shadow">
+          Simpan & Sinkronkan
+        </button>
+        <button onclick="resetToDefault()" class="px-3.5 py-2.5 bg-slate-100 text-slate-600 text-xs font-semibold rounded-xl">
+          Reset Awal
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notifikasi -->
+  <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 bg-[#0F5E4E] text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-lg opacity-0 pointer-events-none transition-opacity z-50 whitespace-nowrap">
+    Ditukar ✓ tanpa bentrok
+  </div>
+
+  <script>
+    // =========================================================================
+    // OPSIONAL: Tempel URL CSV Google Sheets Anda di bawah ini agar otomatis
+    // terbaca oleh semua HP guru & siswa tanpa perlu setting manual di HP masing-masing:
+    const DEFAULT_GOOGLE_SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRh7_T94QQk_61zK2JFUzlJ6fvg6x5mFWIF00T2Tmv3javA_hDopWtKK7DArYJ9r3gwWpsPNv3u0zsf/pub?gid=1826100364&single=true&output=csv";
+    const DEFAULT_SCHOOL_NAME = "Jadwal Anti Bentrok • 2026/2027";
+    // =========================================================================
+
+    const EMBEDDED_DATA = [{"hari": "Senin", "jam": 2, "kelas": "7A", "mapel": "Bahasa Inggris", "guru": "Maryani, S.Pd."}, {"hari": "Senin", "jam": 2, "kelas": "7B", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Senin", "jam": 2, "kelas": "8A", "mapel": "Bahasa Jawa", "guru": "Vistaria Kusumawardani, M.Pd."}, {"hari": "Senin", "jam": 2, "kelas": "8B", "mapel": "Matematika", "guru": "Haryanto, S.Pd., M.M."}, {"hari": "Senin", "jam": 2, "kelas": "9A", "mapel": "PAI", "guru": "Imam Mahjuddin, M.Pd."}, {"hari": "Senin", "jam": 2, "kelas": "9B", "mapel": "IPA", "guru": "Lilik Nurkholidah, M.Pd."}, {"hari": "Senin", "jam": 3, "kelas": "7A", "mapel": "Bahasa Inggris", "guru": "Maryani, S.Pd."}, {"hari": "Senin", "jam": 3, "kelas": "7B", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Senin", "jam": 3, "kelas": "8A", "mapel": "Bahasa Jawa", "guru": "Vistaria Kusumawardani, M.Pd."}, {"hari": "Senin", "jam": 3, "kelas": "8B", "mapel": "Matematika", "guru": "Haryanto, S.Pd., M.M."}, {"hari": "Senin", "jam": 3, "kelas": "9A", "mapel": "PAI", "guru": "Imam Mahjuddin, M.Pd."}, {"hari": "Senin", "jam": 3, "kelas": "9B", "mapel": "IPA", "guru": "Lilik Nurkholidah, M.Pd."}, {"hari": "Senin", "jam": 4, "kelas": "7A", "mapel": "Bahasa Inggris", "guru": "Maryani, S.Pd."}, {"hari": "Senin", "jam": 4, "kelas": "7B", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Senin", "jam": 4, "kelas": "8A", "mapel": "IPA", "guru": "Lilik Nurkholidah, M.Pd."}, {"hari": "Senin", "jam": 4, "kelas": "8B", "mapel": "Prakarya", "guru": "Rini Widyastuti, S.TP."}, {"hari": "Senin", "jam": 4, "kelas": "9A", "mapel": "Bahasa Jawa", "guru": "Vistaria Kusumawardani, M.Pd."}, {"hari": "Senin", "jam": 4, "kelas": "9B", "mapel": "Matematika", "guru": "Haryanto, S.Pd., M.M."}, {"hari": "Senin", "jam": 5, "kelas": "7A", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Senin", "jam": 5, "kelas": "7B", "mapel": "Bahasa Inggris", "guru": "Maryani, S.Pd."}, {"hari": "Senin", "jam": 5, "kelas": "8A", "mapel": "IPA", "guru": "Lilik Nurkholidah, M.Pd."}, {"hari": "Senin", "jam": 5, "kelas": "8B", "mapel": "Prakarya", "guru": "Rini Widyastuti, S.TP."}, {"hari": "Senin", "jam": 5, "kelas": "9A", "mapel": "Bahasa Jawa", "guru": "Vistaria Kusumawardani, M.Pd."}, {"hari": "Senin", "jam": 5, "kelas": "9B", "mapel": "Matematika", "guru": "Haryanto, S.Pd., M.M."}, {"hari": "Senin", "jam": 6, "kelas": "7A", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Senin", "jam": 6, "kelas": "7B", "mapel": "Bahasa Inggris", "guru": "Maryani, S.Pd."}, {"hari": "Senin", "jam": 6, "kelas": "8A", "mapel": "Informatika", "guru": "Vistaria Kusumawardani, M.Pd."}, {"hari": "Senin", "jam": 6, "kelas": "8B", "mapel": "IPA", "guru": "Lilik Nurkholidah, M.Pd."}, {"hari": "Senin", "jam": 6, "kelas": "9A", "mapel": "Matematika", "guru": "Haryanto, S.Pd., M.M."}, {"hari": "Senin", "jam": 6, "kelas": "9B", "mapel": "Pendidikan Pancasila", "guru": "Gustina Reni Pratiwi, S.Pd."}, {"hari": "Senin", "jam": 7, "kelas": "7A", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Senin", "jam": 7, "kelas": "7B", "mapel": "Bahasa Inggris", "guru": "Maryani, S.Pd."}, {"hari": "Senin", "jam": 7, "kelas": "8A", "mapel": "Informatika", "guru": "Vistaria Kusumawardani, M.Pd."}, {"hari": "Senin", "jam": 7, "kelas": "8B", "mapel": "IPA", "guru": "Lilik Nurkholidah, M.Pd."}, {"hari": "Senin", "jam": 7, "kelas": "9A", "mapel": "Matematika", "guru": "Haryanto, S.Pd., M.M."}, {"hari": "Senin", "jam": 7, "kelas": "9B", "mapel": "Pendidikan Pancasila", "guru": "Gustina Reni Pratiwi, S.Pd."}, {"hari": "Senin", "jam": 8, "kelas": "7A", "mapel": "Bahasa Jawa", "guru": "Vistaria Kusumawardani, M.Pd."}, {"hari": "Senin", "jam": 8, "kelas": "7B", "mapel": "IPA", "guru": "Lilik Nurkholidah, M.Pd."}, {"hari": "Senin", "jam": 8, "kelas": "8A", "mapel": "Matematika", "guru": "Haryanto, S.Pd., M.M."}, {"hari": "Senin", "jam": 8, "kelas": "8B", "mapel": "Pendidikan Pancasila", "guru": "Gustina Reni Pratiwi, S.Pd."}, {"hari": "Senin", "jam": 8, "kelas": "9A", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Senin", "jam": 8, "kelas": "9B", "mapel": "PAI", "guru": "Imam Mahjuddin, M.Pd."}, {"hari": "Senin", "jam": 9, "kelas": "7A", "mapel": "Bahasa Jawa", "guru": "Vistaria Kusumawardani, M.Pd."}, {"hari": "Senin", "jam": 9, "kelas": "7B", "mapel": "IPA", "guru": "Lilik Nurkholidah, M.Pd."}, {"hari": "Senin", "jam": 9, "kelas": "8A", "mapel": "Matematika", "guru": "Haryanto, S.Pd., M.M."}, {"hari": "Senin", "jam": 9, "kelas": "8B", "mapel": "Pendidikan Pancasila", "guru": "Gustina Reni Pratiwi, S.Pd."}, {"hari": "Senin", "jam": 9, "kelas": "9A", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Senin", "jam": 9, "kelas": "9B", "mapel": "PAI", "guru": "Imam Mahjuddin, M.Pd."}, {"hari": "Selasa", "jam": 1, "kelas": "7A", "mapel": "Penjasorkes", "guru": "Drs. Nur Raharjo"}, {"hari": "Selasa", "jam": 1, "kelas": "7B", "mapel": "Bahasa Jawa", "guru": "Vistaria Kusumawardani, M.Pd."}, {"hari": "Selasa", "jam": 1, "kelas": "8A", "mapel": "Bahasa Inggris", "guru": "Maryani, S.Pd."}, {"hari": "Selasa", "jam": 1, "kelas": "8B", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Selasa", "jam": 1, "kelas": "9A", "mapel": "Matematika", "guru": "Haryanto, S.Pd., M.M."}, {"hari": "Selasa", "jam": 1, "kelas": "9B", "mapel": "IPA", "guru": "Lilik Nurkholidah, M.Pd."}, {"hari": "Selasa", "jam": 2, "kelas": "7A", "mapel": "Penjasorkes", "guru": "Drs. Nur Raharjo"}, {"hari": "Selasa", "jam": 2, "kelas": "7B", "mapel": "Bahasa Jawa", "guru": "Vistaria Kusumawardani, M.Pd."}, {"hari": "Selasa", "jam": 2, "kelas": "8A", "mapel": "Bahasa Inggris", "guru": "Maryani, S.Pd."}, {"hari": "Selasa", "jam": 2, "kelas": "8B", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Selasa", "jam": 2, "kelas": "9A", "mapel": "Matematika", "guru": "Haryanto, S.Pd., M.M."}, {"hari": "Selasa", "jam": 2, "kelas": "9B", "mapel": "IPA", "guru": "Lilik Nurkholidah, M.Pd."}, {"hari": "Selasa", "jam": 3, "kelas": "7A", "mapel": "IPS", "guru": "Elizabeth Susi S., S.E., S.Pd.Ing., M.Pd."}, {"hari": "Selasa", "jam": 3, "kelas": "7B", "mapel": "Penjasorkes", "guru": "Drs. Nur Raharjo"}, {"hari": "Selasa", "jam": 3, "kelas": "8A", "mapel": "Bahasa Inggris", "guru": "Maryani, S.Pd."}, {"hari": "Selasa", "jam": 3, "kelas": "8B", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Selasa", "jam": 3, "kelas": "9A", "mapel": "IPA", "guru": "Lilik Nurkholidah, M.Pd."}, {"hari": "Selasa", "jam": 3, "kelas": "9B", "mapel": "Informatika", "guru": "Vistaria Kusumawardani, M.Pd."}, {"hari": "Selasa", "jam": 4, "kelas": "7A", "mapel": "IPS", "guru": "Elizabeth Susi S., S.E., S.Pd.Ing., M.Pd."}, {"hari": "Selasa", "jam": 4, "kelas": "7B", "mapel": "Penjasorkes", "guru": "Drs. Nur Raharjo"}, {"hari": "Selasa", "jam": 4, "kelas": "8A", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Selasa", "jam": 4, "kelas": "8B", "mapel": "Matematika", "guru": "Haryanto, S.Pd., M.M."}, {"hari": "Selasa", "jam": 4, "kelas": "9A", "mapel": "IPA", "guru": "Lilik Nurkholidah, M.Pd."}, {"hari": "Selasa", "jam": 4, "kelas": "9B", "mapel": "Informatika", "guru": "Vistaria Kusumawardani, M.Pd."}, {"hari": "Selasa", "jam": 5, "kelas": "7A", "mapel": "IPS", "guru": "Elizabeth Susi S., S.E., S.Pd.Ing., M.Pd."}, {"hari": "Selasa", "jam": 5, "kelas": "7B", "mapel": "BK", "guru": "Jumarno, S.Pd."}, {"hari": "Selasa", "jam": 5, "kelas": "8A", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Selasa", "jam": 5, "kelas": "8B", "mapel": "Matematika", "guru": "Haryanto, S.Pd., M.M."}, {"hari": "Selasa", "jam": 5, "kelas": "9A", "mapel": "Informatika", "guru": "Vistaria Kusumawardani, M.Pd."}, {"hari": "Selasa", "jam": 5, "kelas": "9B", "mapel": "Prakarya", "guru": "Rini Widyastuti, S.TP."}, {"hari": "Selasa", "jam": 6, "kelas": "7A", "mapel": "BK", "guru": "Jumarno, S.Pd."}, {"hari": "Selasa", "jam": 6, "kelas": "7B", "mapel": "IPS", "guru": "Elizabeth Susi S., S.E., S.Pd.Ing., M.Pd."}, {"hari": "Selasa", "jam": 6, "kelas": "8A", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Selasa", "jam": 6, "kelas": "8B", "mapel": "Bahasa Inggris", "guru": "Maryani, S.Pd."}, {"hari": "Selasa", "jam": 6, "kelas": "9A", "mapel": "Informatika", "guru": "Vistaria Kusumawardani, M.Pd."}, {"hari": "Selasa", "jam": 6, "kelas": "9B", "mapel": "Prakarya", "guru": "Rini Widyastuti, S.TP."}, {"hari": "Selasa", "jam": 7, "kelas": "7A", "mapel": "IPA", "guru": "Lilik Nurkholidah, M.Pd."}, {"hari": "Selasa", "jam": 7, "kelas": "7B", "mapel": "IPS", "guru": "Elizabeth Susi S., S.E., S.Pd.Ing., M.Pd."}, {"hari": "Selasa", "jam": 7, "kelas": "8A", "mapel": "Prakarya", "guru": "Rini Widyastuti, S.TP."}, {"hari": "Selasa", "jam": 7, "kelas": "8B", "mapel": "Bahasa Inggris", "guru": "Maryani, S.Pd."}, {"hari": "Selasa", "jam": 7, "kelas": "9A", "mapel": "Pendidikan Pancasila", "guru": "Gustina Reni Pratiwi, S.Pd."}, {"hari": "Selasa", "jam": 7, "kelas": "9B", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Selasa", "jam": 8, "kelas": "7A", "mapel": "IPA", "guru": "Lilik Nurkholidah, M.Pd."}, {"hari": "Selasa", "jam": 8, "kelas": "7B", "mapel": "IPS", "guru": "Elizabeth Susi S., S.E., S.Pd.Ing., M.Pd."}, {"hari": "Selasa", "jam": 8, "kelas": "8A", "mapel": "Prakarya", "guru": "Rini Widyastuti, S.TP."}, {"hari": "Selasa", "jam": 8, "kelas": "8B", "mapel": "Bahasa Inggris", "guru": "Maryani, S.Pd."}, {"hari": "Selasa", "jam": 8, "kelas": "9A", "mapel": "Pendidikan Pancasila", "guru": "Gustina Reni Pratiwi, S.Pd."}, {"hari": "Selasa", "jam": 8, "kelas": "9B", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Rabu", "jam": 1, "kelas": "7A", "mapel": "IPA", "guru": "Lilik Nurkholidah, M.Pd."}, {"hari": "Rabu", "jam": 1, "kelas": "7B", "mapel": "PAI", "guru": "Imam Mahjuddin, M.Pd."}, {"hari": "Rabu", "jam": 1, "kelas": "8A", "mapel": "Penjasorkes", "guru": "Drs. Nur Raharjo"}, {"hari": "Rabu", "jam": 1, "kelas": "8B", "mapel": "Bahasa Jawa", "guru": "Vistaria Kusumawardani, M.Pd."}, {"hari": "Rabu", "jam": 1, "kelas": "9A", "mapel": "Bahasa Inggris", "guru": "Maryani, S.Pd."}, {"hari": "Rabu", "jam": 1, "kelas": "9B", "mapel": "Matematika", "guru": "Haryanto, S.Pd., M.M."}, {"hari": "Rabu", "jam": 2, "kelas": "7A", "mapel": "IPA", "guru": "Lilik Nurkholidah, M.Pd."}, {"hari": "Rabu", "jam": 2, "kelas": "7B", "mapel": "PAI", "guru": "Imam Mahjuddin, M.Pd."}, {"hari": "Rabu", "jam": 2, "kelas": "8A", "mapel": "Penjasorkes", "guru": "Drs. Nur Raharjo"}, {"hari": "Rabu", "jam": 2, "kelas": "8B", "mapel": "Bahasa Jawa", "guru": "Vistaria Kusumawardani, M.Pd."}, {"hari": "Rabu", "jam": 2, "kelas": "9A", "mapel": "Bahasa Inggris", "guru": "Maryani, S.Pd."}, {"hari": "Rabu", "jam": 2, "kelas": "9B", "mapel": "Matematika", "guru": "Haryanto, S.Pd., M.M."}, {"hari": "Rabu", "jam": 3, "kelas": "7A", "mapel": "PAI", "guru": "Imam Mahjuddin, M.Pd."}, {"hari": "Rabu", "jam": 3, "kelas": "7B", "mapel": "Matematika", "guru": "Haryanto, S.Pd., M.M."}, {"hari": "Rabu", "jam": 3, "kelas": "8A", "mapel": "IPS", "guru": "Elizabeth Susi S., S.E., S.Pd.Ing., M.Pd."}, {"hari": "Rabu", "jam": 3, "kelas": "8B", "mapel": "Penjasorkes", "guru": "Drs. Nur Raharjo"}, {"hari": "Rabu", "jam": 3, "kelas": "9A", "mapel": "Bahasa Inggris", "guru": "Maryani, S.Pd."}, {"hari": "Rabu", "jam": 3, "kelas": "9B", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Rabu", "jam": 4, "kelas": "7A", "mapel": "PAI", "guru": "Imam Mahjuddin, M.Pd."}, {"hari": "Rabu", "jam": 4, "kelas": "7B", "mapel": "Matematika", "guru": "Haryanto, S.Pd., M.M."}, {"hari": "Rabu", "jam": 4, "kelas": "8A", "mapel": "IPS", "guru": "Elizabeth Susi S., S.E., S.Pd.Ing., M.Pd."}, {"hari": "Rabu", "jam": 4, "kelas": "8B", "mapel": "Penjasorkes", "guru": "Drs. Nur Raharjo"}, {"hari": "Rabu", "jam": 4, "kelas": "9A", "mapel": "Prakarya", "guru": "Rini Widyastuti, S.TP."}, {"hari": "Rabu", "jam": 4, "kelas": "9B", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Rabu", "jam": 5, "kelas": "7A", "mapel": "Matematika", "guru": "Haryanto, S.Pd., M.M."}, {"hari": "Rabu", "jam": 5, "kelas": "7B", "mapel": "IPA", "guru": "Lilik Nurkholidah, M.Pd."}, {"hari": "Rabu", "jam": 5, "kelas": "8A", "mapel": "IPS", "guru": "Elizabeth Susi S., S.E., S.Pd.Ing., M.Pd."}, {"hari": "Rabu", "jam": 5, "kelas": "8B", "mapel": "BK", "guru": "Jumarno, S.Pd."}, {"hari": "Rabu", "jam": 5, "kelas": "9A", "mapel": "Prakarya", "guru": "Rini Widyastuti, S.TP."}, {"hari": "Rabu", "jam": 5, "kelas": "9B", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Rabu", "jam": 6, "kelas": "7A", "mapel": "Matematika", "guru": "Haryanto, S.Pd., M.M."}, {"hari": "Rabu", "jam": 6, "kelas": "7B", "mapel": "IPA", "guru": "Lilik Nurkholidah, M.Pd."}, {"hari": "Rabu", "jam": 6, "kelas": "8A", "mapel": "BK", "guru": "Jumarno, S.Pd."}, {"hari": "Rabu", "jam": 6, "kelas": "8B", "mapel": "IPS", "guru": "Elizabeth Susi S., S.E., S.Pd.Ing., M.Pd."}, {"hari": "Rabu", "jam": 6, "kelas": "9A", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Rabu", "jam": 6, "kelas": "9B", "mapel": "Bahasa Inggris", "guru": "Maryani, S.Pd."}, {"hari": "Rabu", "jam": 7, "kelas": "7A", "mapel": "Prakarya", "guru": "Rini Widyastuti, S.TP."}, {"hari": "Rabu", "jam": 7, "kelas": "7B", "mapel": "Informatika", "guru": "Vistaria Kusumawardani, M.Pd."}, {"hari": "Rabu", "jam": 7, "kelas": "8A", "mapel": "Pendidikan Pancasila", "guru": "Gustina Reni Pratiwi, S.Pd."}, {"hari": "Rabu", "jam": 7, "kelas": "8B", "mapel": "IPS", "guru": "Elizabeth Susi S., S.E., S.Pd.Ing., M.Pd."}, {"hari": "Rabu", "jam": 7, "kelas": "9A", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Rabu", "jam": 7, "kelas": "9B", "mapel": "Bahasa Inggris", "guru": "Maryani, S.Pd."}, {"hari": "Rabu", "jam": 8, "kelas": "7A", "mapel": "Prakarya", "guru": "Rini Widyastuti, S.TP."}, {"hari": "Rabu", "jam": 8, "kelas": "7B", "mapel": "Informatika", "guru": "Vistaria Kusumawardani, M.Pd."}, {"hari": "Rabu", "jam": 8, "kelas": "8A", "mapel": "Pendidikan Pancasila", "guru": "Gustina Reni Pratiwi, S.Pd."}, {"hari": "Rabu", "jam": 8, "kelas": "8B", "mapel": "IPS", "guru": "Elizabeth Susi S., S.E., S.Pd.Ing., M.Pd."}, {"hari": "Rabu", "jam": 8, "kelas": "9A", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Rabu", "jam": 8, "kelas": "9B", "mapel": "Bahasa Inggris", "guru": "Maryani, S.Pd."}, {"hari": "Kamis", "jam": 1, "kelas": "7A", "mapel": "Pendidikan Pancasila", "guru": "Gustina Reni Pratiwi, S.Pd."}, {"hari": "Kamis", "jam": 1, "kelas": "7B", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Kamis", "jam": 1, "kelas": "8A", "mapel": "Matematika", "guru": "Haryanto, S.Pd., M.M."}, {"hari": "Kamis", "jam": 1, "kelas": "8B", "mapel": "IPA", "guru": "Lilik Nurkholidah, M.Pd."}, {"hari": "Kamis", "jam": 1, "kelas": "9A", "mapel": "Penjasorkes", "guru": "Drs. Nur Raharjo"}, {"hari": "Kamis", "jam": 1, "kelas": "9B", "mapel": "Bahasa Jawa", "guru": "Vistaria Kusumawardani, M.Pd."}, {"hari": "Kamis", "jam": 2, "kelas": "7A", "mapel": "Pendidikan Pancasila", "guru": "Gustina Reni Pratiwi, S.Pd."}, {"hari": "Kamis", "jam": 2, "kelas": "7B", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Kamis", "jam": 2, "kelas": "8A", "mapel": "Matematika", "guru": "Haryanto, S.Pd., M.M."}, {"hari": "Kamis", "jam": 2, "kelas": "8B", "mapel": "IPA", "guru": "Lilik Nurkholidah, M.Pd."}, {"hari": "Kamis", "jam": 2, "kelas": "9A", "mapel": "Penjasorkes", "guru": "Drs. Nur Raharjo"}, {"hari": "Kamis", "jam": 2, "kelas": "9B", "mapel": "Bahasa Jawa", "guru": "Vistaria Kusumawardani, M.Pd."}, {"hari": "Kamis", "jam": 3, "kelas": "7A", "mapel": "Informatika", "guru": "Vistaria Kusumawardani, M.Pd."}, {"hari": "Kamis", "jam": 3, "kelas": "7B", "mapel": "Matematika", "guru": "Haryanto, S.Pd., M.M."}, {"hari": "Kamis", "jam": 3, "kelas": "8A", "mapel": "IPA", "guru": "Lilik Nurkholidah, M.Pd."}, {"hari": "Kamis", "jam": 3, "kelas": "8B", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Kamis", "jam": 3, "kelas": "9A", "mapel": "IPS", "guru": "Elizabeth Susi S., S.E., S.Pd.Ing., M.Pd."}, {"hari": "Kamis", "jam": 3, "kelas": "9B", "mapel": "Penjasorkes", "guru": "Drs. Nur Raharjo"}, {"hari": "Kamis", "jam": 4, "kelas": "7A", "mapel": "Informatika", "guru": "Vistaria Kusumawardani, M.Pd."}, {"hari": "Kamis", "jam": 4, "kelas": "7B", "mapel": "Matematika", "guru": "Haryanto, S.Pd., M.M."}, {"hari": "Kamis", "jam": 4, "kelas": "8A", "mapel": "IPA", "guru": "Lilik Nurkholidah, M.Pd."}, {"hari": "Kamis", "jam": 4, "kelas": "8B", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Kamis", "jam": 4, "kelas": "9A", "mapel": "IPS", "guru": "Elizabeth Susi S., S.E., S.Pd.Ing., M.Pd."}, {"hari": "Kamis", "jam": 4, "kelas": "9B", "mapel": "Penjasorkes", "guru": "Drs. Nur Raharjo"}, {"hari": "Kamis", "jam": 5, "kelas": "7A", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Kamis", "jam": 5, "kelas": "7B", "mapel": "Prakarya", "guru": "Rini Widyastuti, S.TP."}, {"hari": "Kamis", "jam": 5, "kelas": "8A", "mapel": "PAI", "guru": "Imam Mahjuddin, M.Pd."}, {"hari": "Kamis", "jam": 5, "kelas": "8B", "mapel": "Informatika", "guru": "Vistaria Kusumawardani, M.Pd."}, {"hari": "Kamis", "jam": 5, "kelas": "9A", "mapel": "IPS", "guru": "Elizabeth Susi S., S.E., S.Pd.Ing., M.Pd."}, {"hari": "Kamis", "jam": 5, "kelas": "9B", "mapel": "BK", "guru": "Jumarno, S.Pd."}, {"hari": "Kamis", "jam": 6, "kelas": "7A", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Kamis", "jam": 6, "kelas": "7B", "mapel": "Prakarya", "guru": "Rini Widyastuti, S.TP."}, {"hari": "Kamis", "jam": 6, "kelas": "8A", "mapel": "PAI", "guru": "Imam Mahjuddin, M.Pd."}, {"hari": "Kamis", "jam": 6, "kelas": "8B", "mapel": "Informatika", "guru": "Vistaria Kusumawardani, M.Pd."}, {"hari": "Kamis", "jam": 6, "kelas": "9A", "mapel": "IPA", "guru": "Lilik Nurkholidah, M.Pd."}, {"hari": "Kamis", "jam": 6, "kelas": "9B", "mapel": "IPS", "guru": "Elizabeth Susi S., S.E., S.Pd.Ing., M.Pd."}, {"hari": "Kamis", "jam": 7, "kelas": "7A", "mapel": "Matematika", "guru": "Haryanto, S.Pd., M.M."}, {"hari": "Kamis", "jam": 7, "kelas": "7B", "mapel": "Pendidikan Pancasila", "guru": "Gustina Reni Pratiwi, S.Pd."}, {"hari": "Kamis", "jam": 7, "kelas": "8A", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Kamis", "jam": 7, "kelas": "8B", "mapel": "PAI", "guru": "Imam Mahjuddin, M.Pd."}, {"hari": "Kamis", "jam": 7, "kelas": "9A", "mapel": "IPA", "guru": "Lilik Nurkholidah, M.Pd."}, {"hari": "Kamis", "jam": 7, "kelas": "9B", "mapel": "IPS", "guru": "Elizabeth Susi S., S.E., S.Pd.Ing., M.Pd."}, {"hari": "Kamis", "jam": 8, "kelas": "7A", "mapel": "Matematika", "guru": "Haryanto, S.Pd., M.M."}, {"hari": "Kamis", "jam": 8, "kelas": "7B", "mapel": "Pendidikan Pancasila", "guru": "Gustina Reni Pratiwi, S.Pd."}, {"hari": "Kamis", "jam": 8, "kelas": "8A", "mapel": "Bahasa Indonesia", "guru": "Yuli Haryanto, S.Pd."}, {"hari": "Kamis", "jam": 8, "kelas": "8B", "mapel": "PAI", "guru": "Imam Mahjuddin, M.Pd."}, {"hari": "Kamis", "jam": 8, "kelas": "9A", "mapel": "IPA", "guru": "Lilik Nurkholidah, M.Pd."}, {"hari": "Kamis", "jam": 8, "kelas": "9B", "mapel": "IPS", "guru": "Elizabeth Susi S., S.E., S.Pd.Ing., M.Pd."}, {"hari": "Jumat", "jam": 1, "kelas": "7A", "mapel": "Kokurikuler", "guru": "Wali kelas 7A"}, {"hari": "Jumat", "jam": 2, "kelas": "7B", "mapel": "Kokurikuler", "guru": "Wali kelas 7B"}, {"hari": "Jumat", "jam": 3, "kelas": "8A", "mapel": "Kokurikuler", "guru": "Wali kelas 8A"}, {"hari": "Jumat", "jam": 4, "kelas": "8B", "mapel": "Kokurikuler", "guru": "Wali kelas 8B"}, {"hari": "Jumat", "jam": 5, "kelas": "9A", "mapel": "Kokurikuler", "guru": "Wali kelas 9A"}, {"hari": "Jumat", "jam": 6, "kelas": "9B", "mapel": "Kokurikuler", "guru": "Wali kelas 9B"}];
+
+    const HARI = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
+    const PALETTE = [
+      { bg: '#E0F2FE', text: '#0369A1' }, { bg: '#FCE7F3', text: '#BE185D' },
+      { bg: '#FEF3C7', text: '#B45309' }, { bg: '#DCFCE7', text: '#15803D' },
+      { bg: '#EDE9FE', text: '#6D28D9' }, { bg: '#FFEDD5', text: '#C2410C' },
+      { bg: '#CCFBF1', text: '#0F766E' }, { bg: '#F3E8FF', text: '#7E22CE' },
+      { bg: '#FFE4E6', text: '#BE123C' }, { bg: '#E0E7FF', text: '#4338CA' },
+      { bg: '#FEF9C3', text: '#A16207' }, { bg: '#F1F5F9', text: '#334155' }
+    ];
+
+    let rawData = [];
+    let viewMode = 'kelas';
+    let activeFilter = '';
+    let editMode = false;
+    let selectedSlot = null;
+    let colorMap = {};
+
+    function singkatanMapel(m) {
+      const dict = {
+        'Bahasa Inggris': 'BING', 'Bahasa Indonesia': 'BIND', 'Bahasa Jawa': 'BJAWA',
+        'Matematika': 'MTK', 'Pendidikan Pancasila': 'PP', 'Penjasorkes': 'PJOK',
+        'Informatika': 'INF', 'Prakarya': 'PKY', 'Kokurikuler': 'KOKU'
+      };
+      return dict[m] || (m.length <= 5 ? m.toUpperCase() : m.slice(0, 4).toUpperCase());
+    }
+
+    function namaPendekGuru(g) {
+      if (/^wali kelas/i.test(g)) return g.replace(/wali kelas/i, 'Wali');
+      return g.replace(/,.*$/, '').replace(/^(Drs\.|Dra\.|H\.|Hj\.)\s*/i, '').split(' ')[0];
+    }
+
+    function assignColors() {
+      const mapels = [...new Set(rawData.map(d => d.mapel))];
+      mapels.forEach((m, i) => { colorMap[m] = PALETTE[i % PALETTE.length]; });
+    }
+
+    function parseCSV(text) {
+      const lines = text.trim().split(/\r?\n/);
+      if (lines.length < 2) return [];
+      const sep = lines[0].includes(';') ? ';' : ',';
+      const parsed = [];
+      for (let i = 1; i < lines.length; i++) {
+        const cols = lines[i].split(sep).map(c => c.replace(/^"|"$/g, '').trim());
+        if (cols.length >= 5 && cols[0] && cols[1] && cols[2]) {
+          parsed.push({
+            hari: cols[0],
+            jam: Number(cols[1]),
+            kelas: cols[2],
+            mapel: cols[3],
+            guru: cols[4]
+          });
+        }
+      }
+      return parsed;
+    }
+
+    async function syncFromGoogleSheet(notify = false) {
+      const savedUrl = localStorage.getItem('jab_csv_url') || DEFAULT_GOOGLE_SHEET_CSV_URL;
+      if (!savedUrl) return false;
+      try {
+        const cacheBuster = (savedUrl.includes('?') ? '&' : '?') + 't=' + Date.now();
+        const res = await fetch(savedUrl + cacheBuster);
+        const csvText = await res.text();
+        const parsed = parseCSV(csvText);
+        if (parsed.length > 0) {
+          rawData = parsed;
+          localStorage.setItem('jab_cached_data', JSON.stringify(rawData));
+          document.getElementById('btnSyncNow').classList.remove('hidden');
+          initUI('Terhubung Google Sheets • Live');
+          if (notify) showToast('✅ Data diperbarui dari Google Sheets!');
+          return true;
+        }
+      } catch (e) {
+        console.warn('Gagal memuat CSV Google Sheets, memakai data tersimpan.', e);
+      }
+      return false;
+    }
+
+    function initUI(statusText) {
+      assignColors();
+      const schoolName = localStorage.getItem('jab_school_name') || DEFAULT_SCHOOL_NAME;
+      document.getElementById('schoolTitle').textContent = schoolName;
+
+      const list = viewMode === 'kelas'
+        ? [...new Set(rawData.map(d => d.kelas))].sort()
+        : [...new Set(rawData.map(d => d.guru))].sort();
+
+      if (!activeFilter || !list.includes(activeFilter)) {
+        activeFilter = list[0] || '';
+      }
+
+      const kelasCount = new Set(rawData.map(d => d.kelas)).size;
+      document.getElementById('subTitle').textContent = statusText || `${kelasCount} Kelas • Jadwal Anti Bentrok`;
+      renderSelectors();
+      renderGrid();
+    }
+
+    function setView(mode) {
+      viewMode = mode;
+      selectedSlot = null;
+      document.getElementById('tabKelas').className = mode === 'kelas'
+        ? 'flex-1 py-1.5 rounded-lg bg-white text-[#0F5E4E] shadow transition'
+        : 'flex-1 py-1.5 rounded-lg text-white/90 transition';
+      document.getElementById('tabGuru').className = mode === 'guru'
+        ? 'flex-1 py-1.5 rounded-lg bg-white text-[#0F5E4E] shadow transition'
+        : 'flex-1 py-1.5 rounded-lg text-white/90 transition';
+
+      const list = mode === 'kelas'
+        ? [...new Set(rawData.map(d => d.kelas))].sort()
+        : [...new Set(rawData.map(d => d.guru))].sort();
+      activeFilter = list[0] || '';
+      renderSelectors();
+      renderGrid();
+    }
+
+    function toggleModeEdit() {
+      if (viewMode !== 'kelas') setView('kelas');
+      editMode = !editMode;
+      selectedSlot = null;
+      document.getElementById('btnMode').textContent = editMode ? '✏️ Mode Tukar' : '👁️ Lihat';
+      document.getElementById('editBanner').classList.toggle('hidden', !editMode);
+      renderGrid();
+    }
+
+    function renderSelectors() {
+      const list = viewMode === 'kelas'
+        ? [...new Set(rawData.map(d => d.kelas))].sort()
+        : [...new Set(rawData.map(d => d.guru))].sort();
+
+      const bar = document.getElementById('selectorBar');
+      bar.innerHTML = list.map(item => {
+        const active = item === activeFilter;
+        const label = viewMode === 'kelas' ? item : namaPendekGuru(item);
+        return `<button onclick="selectFilter('${item.replace(/'/g, "\\'")}')"
+          class="px-3.5 py-1.5 rounded-full text-xs font-bold shrink-0 transition ${
+            active ? 'bg-[#0F5E4E] text-white shadow-sm' : 'bg-white text-slate-600 border border-stone-200'
+          }">${label}</button>`;
+      }).join('');
+    }
+
+    function selectFilter(val) {
+      activeFilter = val;
+      selectedSlot = null;
+      renderSelectors();
+      renderGrid();
+    }
+
+    function isSafeSwap(targetHari, targetJam) {
+      if (!selectedSlot || viewMode !== 'kelas') return null;
+      if (selectedSlot.hari === targetHari && selectedSlot.jam === targetJam) return 'selected';
+
+      const srcItem = rawData.find(d => d.kelas === activeFilter && d.hari === selectedSlot.hari && d.jam === selectedSlot.jam);
+      const dstItem = rawData.find(d => d.kelas === activeFilter && d.hari === targetHari && d.jam === targetJam);
+      if (!srcItem || !dstItem) return 'conflict';
+
+      const srcBusy = rawData.some(d => d.kelas !== activeFilter && d.hari === targetHari && d.jam === targetJam && d.guru === srcItem.guru);
+      const dstBusy = rawData.some(d => d.kelas !== activeFilter && d.hari === selectedSlot.hari && d.jam === selectedSlot.jam && d.guru === dstItem.guru);
+
+      return (!srcBusy && !dstBusy) ? 'safe' : 'conflict';
+    }
+
+    function handleCellClick(hari, jam) {
+      if (!editMode || viewMode !== 'kelas') return;
+      const item = rawData.find(d => d.kelas === activeFilter && d.hari === hari && d.jam === jam);
+      if (!item) return;
+
+      if (!selectedSlot) {
+        selectedSlot = { hari, jam };
+        renderGrid();
+        return;
+      }
+
+      if (selectedSlot.hari === hari && selectedSlot.jam === jam) {
+        selectedSlot = null;
+        renderGrid();
+        return;
+      }
+
+      const status = isSafeSwap(hari, jam);
+      if (status === 'safe') {
+        const srcItem = rawData.find(d => d.kelas === activeFilter && d.hari === selectedSlot.hari && d.jam === selectedSlot.jam);
+        const dstItem = rawData.find(d => d.kelas === activeFilter && d.hari === hari && d.jam === jam);
+        const tempMapel = srcItem.mapel, tempGuru = srcItem.guru;
+        srcItem.mapel = dstItem.mapel; srcItem.guru = dstItem.guru;
+        dstItem.mapel = tempMapel; dstItem.guru = tempGuru;
+        selectedSlot = null;
+        localStorage.setItem('jab_cached_data', JSON.stringify(rawData));
+        showToast('Ditukar ✓ tanpa bentrok');
+      } else {
+        showToast('⚠️ Bentrok! Guru mengajar di kelas lain');
+      }
+      renderGrid();
+    }
+
+    function renderGrid() {
+      const maxJam = Math.max(...rawData.map(d => d.jam), 8);
+      const tbody = document.getElementById('gridBody');
+      let html = '';
+
+      for (let jam = 1; jam <= maxJam; jam++) {
+        if (jam === 4) {
+          html += `<tr><td colspan="6" class="py-1 text-[10px] font-bold tracking-widest text-slate-400">• ISTIRAHAT •</td></tr>`;
+        }
+        if (jam === 7) {
+          html += `<tr><td colspan="6" class="py-1 text-[10px] font-bold tracking-widest text-slate-400">• ISTIRAHAT & SHOLAT ZUHUR •</td></tr>`;
+        }
+
+        html += `<tr><td class="text-xs font-bold text-slate-400">${jam}</td>`;
+        HARI.forEach(hari => {
+          const item = viewMode === 'kelas'
+            ? rawData.find(d => d.kelas === activeFilter && d.hari === hari && d.jam === jam)
+            : rawData.find(d => d.guru === activeFilter && d.hari === hari && d.jam === jam);
+
+          if (!item) {
+            const labelKosong = (hari === 'Senin' && jam === 1 && viewMode === 'kelas') ? 'UPACARA' : 'kosong';
+            html += `<td class="rounded-2xl bg-stone-100/75 text-[10px] text-slate-400 py-2.5 px-1">${labelKosong}</td>`;
+          } else {
+            const col = colorMap[item.mapel] || PALETTE[0];
+            const swapState = editMode ? isSafeSwap(hari, jam) : null;
+            let extraClass = '';
+            let badge = '';
+            if (swapState === 'selected') extraClass = 'selected-cell';
+            if (swapState === 'safe') {
+              extraClass = 'safe-swap cursor-pointer';
+              badge = '<span class="text-[9px] text-green-700 font-extrabold">✓</span>';
+            }
+            if (swapState === 'conflict') extraClass = 'conflict-swap';
+
+            const topText = singkatanMapel(item.mapel);
+            const subText = viewMode === 'kelas' ? namaPendekGuru(item.guru) : `Kelas ${item.kelas}`;
+
+            html += `<td onclick="handleCellClick('${hari}', ${jam})"
+              style="background-color:${col.bg}; color:${col.text};"
+              class="rounded-2xl py-2 px-1 transition select-none ${editMode ? 'cursor-pointer' : ''} ${extraClass}">
+              <div class="font-extrabold text-[11px] leading-tight">${topText} ${badge}</div>
+              <div class="text-[10px] opacity-80 truncate max-w-[54px] mx-auto mt-0.5">${subText}</div>
+            </td>`;
+          }
+        });
+        html += `</tr>`;
+      }
+      tbody.innerHTML = html;
+      renderLegend();
+    }
+
+    function renderLegend() {
+      const filtered = viewMode === 'kelas'
+        ? rawData.filter(d => d.kelas === activeFilter)
+        : rawData.filter(d => d.guru === activeFilter);
+
+      document.getElementById('totalJpBadge').textContent = `${filtered.length} JP`;
+
+      const uniquePairs = [];
+      const seen = new Set();
+      filtered.forEach(d => {
+        const key = `${d.mapel}|${d.guru}`;
+        if (!seen.has(key)) { seen.add(key); uniquePairs.push(d); }
+      });
+
+      document.getElementById('legendBox').innerHTML = uniquePairs.map(d => {
+        const col = colorMap[d.mapel] || PALETTE[0];
+        return `<div class="flex items-center gap-2">
+          <span class="w-3 h-3 rounded-sm shrink-0" style="background:${col.bg}; border:1px solid ${col.text}"></span>
+          <span class="font-bold text-slate-700">${singkatanMapel(d.mapel)}</span>
+          <span class="text-slate-400">•</span>
+          <span class="text-slate-600 truncate">${d.guru}</span>
+        </div>`;
+      }).join('');
+    }
+
+    function openSheetModal() {
+      document.getElementById('inputSchoolName').value = localStorage.getItem('jab_school_name') || DEFAULT_SCHOOL_NAME;
+      document.getElementById('inputCsvUrl').value = localStorage.getItem('jab_csv_url') || DEFAULT_GOOGLE_SHEET_CSV_URL;
+      const modal = document.getElementById('sheetModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeSheetModal() {
+      const modal = document.getElementById('sheetModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    async function saveSettingsAndSync() {
+      const name = document.getElementById('inputSchoolName').value.trim();
+      const url = document.getElementById('inputCsvUrl').value.trim();
+      if (name) localStorage.setItem('jab_school_name', name);
+      localStorage.setItem('jab_csv_url', url);
+      closeSheetModal();
+      if (url) {
+        const ok = await syncFromGoogleSheet(true);
+        if (!ok) showToast('⚠️ Gagal membaca link CSV, cek izin Publish to web');
+      } else {
+        initUI();
+        showToast('✅ Pengaturan disimpan');
+      }
+    }
+
+    function resetToDefault() {
+      localStorage.removeItem('jab_cached_data');
+      localStorage.removeItem('jab_csv_url');
+      rawData = JSON.parse(JSON.stringify(EMBEDDED_DATA));
+      closeSheetModal();
+      initUI('Data Awal • 0 Bentrok');
+      showToast('🔄 Kembali ke data awal');
+    }
+
+    function exportExcel() {
+      const rows = rawData.map(d => ({
+        'Hari': d.hari,
+        'Jam ke': d.jam,
+        'Kelas': d.kelas,
+        'Mata Pelajaran': d.mapel,
+        'Nama Guru': d.guru
+      }));
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Jadwal');
+      XLSX.writeFile(wb, 'Jadwal_Anti_Bentrok_EAbsensi.xlsx');
+      showToast('📥 File Excel diunduh');
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.remove('opacity-0');
+      setTimeout(() => t.classList.add('opacity-0'), 2300);
+    }
+
+    // Inisialisasi aplikasi saat halaman dibuka
+    (async function boot() {
+      const cached = localStorage.getItem('jab_cached_data');
+      rawData = cached ? JSON.parse(cached) : JSON.parse(JSON.stringify(EMBEDDED_DATA));
+      initUI();
+      await syncFromGoogleSheet(false);
+    })();
+  </script>
+</body>
+</html>
